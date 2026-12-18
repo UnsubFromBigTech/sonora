@@ -151,6 +151,7 @@ export function SettingsDialog() {
             ]}
           />
           <AccentPicker />
+          {document.cookie.includes("__Host-listener=") && <a className="text-accent-text" href="/account">Account · Change password or sign out</a>}
         </section>
 
         <section className="flex flex-col gap-2">

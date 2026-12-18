@@ -1,4 +1,22 @@
-# Sonora preview on TrueNAS with Dockge
+# Sonora on TrueNAS with Dockge
+
+## Managed accounts (new, standalone stack)
+
+Use **`dockge/accounts.yaml`** for password sign-in. Updating the image in the old listener stack does not switch authentication. The default image command is still the original player, **not** the account gateway. Never publish the player, vault, MeTube or the Docker socket directly.
+
+1. Build and publish the commit containing `accounts.mjs` using the Docker image workflow. Use that build's `sha-…` tag, not `sha-1101e90`.
+2. In a new Dockge stack, paste `dockge/accounts.yaml`. Set `SONORA_TAG`, `SONORA_ORIGIN` (for example `https://music.example.com`, no path or trailing slash) and a random temporary `SONORA_ADMIN_PASSWORD` of 12–256 characters. Keep secrets out of Git. Choose a free `LOCAL_PORT` (default 4180).
+3. Reverse proxy a dedicated HTTPS hostname to `127.0.0.1:LOCAL_PORT` on the same host. Preserve the browser Origin header. Set request limits for login and downloads at the proxy. Allow over 60 seconds for the queue request. Do not cache authenticated responses. If the proxy runs in a container, use a private network to the gateway instead of exposing ports publicly.
+4. Sign in as `admin`, change the temporary password, then remove `SONORA_ADMIN_PASSWORD` from Dockge and recreate the container. The bootstrap value is used only when the admin does not exist. Restarting signs everyone out. Sessions expire after 12 hours.
+5. Create lowercase usernames and temporary passwords at `/account`. Deliver each temporary password privately. New users and users with reset passwords must set a different password before music access. Disable/enable accounts without deleting data. The administrator has no music UI or access to listener endpoints. Use a separate listener account to play music. Users can change passwords or sign out in Settings → Account. Password reset grants control of the account to whoever receives the temporary password; restrict administrator access accordingly.
+
+Each active listener has a private player process, library, history and download list; budget memory and cache space per active listener. Audio files and embedded tags are shared. Local MP3 export is explicit. In Search, use **Select**, choose tracks, then **Add to Library (Favorites)** or **Add to playlist**.
+
+**Migration:** This stack creates new named volumes. It does not automatically import legacy accounts, playlist history or download selections. Back up the old volumes first. Export each old library and import it under the matching listener, then reselect downloads. Keep old volumes until verified; do not point two workers at the same folder. Back up both the new accounts and songs volumes together. Avoid reusing a hostname with an old cached service worker; clear old site data before switching.
+
+**Queue troubleshooting:** Check `sonora` and `metube` logs. A 401 requires sign-in; an origin mismatch means the HTTPS origin does not match. Check the private worker URL `http://metube:8081`, shared `/downloads` volume and UID/GID 1000 write access. Queued does not mean downloaded: check the worker log for source restrictions or extraction failures. Do not post credentials or cookies. Run `node --test accounts.test.mjs vault.test.mjs` after bundling the server to test locally with a simulated worker.
+
+## Legacy per-listener stack (not managed accounts)
 
 This public code is based on Musike 1.6.0 (MIT). Account data, hashes, listening history and music stay on your server. Only download music you have permission to store. Do not use the inherited root docker-compose.yml: it runs the upstream Musike image.
 

@@ -277,11 +277,12 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   const preferred = opts.port ?? config.port;
   const port = opts.portFallback ? await freePort(preferred, host) : preferred;
   await app.listen({ port, host });
+  const bound = app.server.address();
 
   pruneCache().catch(() => {});
   const stopChannel = config.ytdlpChannel ? keepChannel(config.ytdlpChannel) : () => {};
   return {
-    port,
+    port: bound && typeof bound !== "string" ? bound.port : port,
     tools: found,
     close: async () => {
       stopChannel();

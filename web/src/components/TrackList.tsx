@@ -193,10 +193,11 @@ export function TrackList({ tracks, context, playlistId, showAlbum: albumWanted 
   // Pages ask for the album column where it makes sense; Settings can turn it off everywhere.
   const showAlbum = useAppearance((s) => s.albumColumn) && albumWanted;
   const touch = useMediaQuery(TOUCH);
+  const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const chosen = selection ? tracks.filter((x) => picked.has(x.id)) : [];
   const allSelected = tracks.length > 0 && chosen.length === tracks.length;
-  const checks = !!selection && (chosen.length > 0 || !touch);
+  const checks = !!selection && (picking || chosen.length > 0 || !touch);
   const toggle = (id: string) =>
     setPicked((prev) => {
       const next = new Set(prev);
@@ -205,6 +206,7 @@ export function TrackList({ tracks, context, playlistId, showAlbum: albumWanted 
     });
   return (
     <div>
+      {selection && <button type="button" aria-pressed={picking} className="my-2 rounded-full bg-surface-3 px-4 py-2 text-sm font-medium text-accent-text" onClick={() => { setPicking(!picking); setPicked(new Set()); }}>{picking ? "Done" : "Select"}</button>}
       {selection && (
         <SelectionBar
           className="-mx-2 mb-2 md:-mx-3"
@@ -252,7 +254,7 @@ export function TrackList({ tracks, context, playlistId, showAlbum: albumWanted 
             onPlay={() => playList(context ?? tracks, i)}
             selectable={!!selection}
             selected={picked.has(t.id)}
-            selecting={chosen.length > 0}
+            selecting={picking || chosen.length > 0}
             onToggle={selection ? () => toggle(t.id) : undefined}
             touch={touch}
           />

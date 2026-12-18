@@ -118,7 +118,7 @@ export function SelectionBar({
         className,
       )}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           role="checkbox"
@@ -141,8 +141,8 @@ export function SelectionBar({
         />
         {chosen.length > 0 && (
           <>
-            {!noFavorite && <Action icon={<HeartIcon size={16} />} label={t.common.favorite} onClick={() => void addFavorites(chosen)} />}
-            <Action icon={<PlaylistIcon size={16} />} label={t.common.playlist} onClick={() => openAddToPlaylist(chosen)} />
+            {!noFavorite && <Action icon={<HeartIcon size={16} />} label="Add to Library (Favorites)" onClick={() => void addFavorites(chosen)} />}
+            <Action icon={<PlaylistIcon size={16} />} label="Add to playlist" onClick={() => openAddToPlaylist(chosen)} />
             {extra}
           </>
         )}
@@ -268,6 +268,7 @@ export function SelectableRow({
 
 /** A plain list of tracks to pick from, with its own selection bar. Remount (via `key`) to reset the selection. */
 export function SelectableTrackList({ tracks, numbered }: { tracks: Track[]; numbered?: boolean }) {
+  const [picking, setPicking] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const playList = usePlayer((s) => s.playList);
   const chosen = tracks.filter((t) => selected.has(t.id));
@@ -283,6 +284,7 @@ export function SelectableTrackList({ tracks, numbered }: { tracks: Track[]; num
 
   return (
     <>
+      <button type="button" aria-pressed={picking} className="my-2 rounded-full bg-surface-3 px-4 py-2 text-sm font-medium text-accent-text" onClick={() => { setPicking(!picking); setSelected(new Set()); }}>{picking ? "Done" : "Select"}</button>
       <SelectionBar
         chosen={chosen}
         all={tracks}
@@ -298,7 +300,7 @@ export function SelectableTrackList({ tracks, numbered }: { tracks: Track[]; num
               position={numbered ? i + 1 : undefined}
               selected={selected.has(t.id)}
               dimmed={chosen.length > 0 && !selected.has(t.id)}
-              selecting={chosen.length > 0}
+              selecting={picking || chosen.length > 0}
               onToggle={() => toggle(t.id)}
               onPlay={() => playList(tracks, i)}
             />

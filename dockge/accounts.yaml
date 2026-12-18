@@ -1,0 +1,35 @@
+# New standalone account stack. Do not run two MeTube instances against the same volume.
+services:
+  sonora:
+    image: ghcr.io/unsubfrombigtech/sonora:${SONORA_TAG:?set the published account build tag}
+    command: [node, /app/accounts.mjs]
+    init: true
+    ports:
+      - '127.0.0.1:${LOCAL_PORT:-4180}:4180'
+    environment:
+      SONORA_ORIGIN: ${SONORA_ORIGIN:?set your HTTPS origin without a trailing slash}
+      SONORA_ADMIN_PASSWORD: ${SONORA_ADMIN_PASSWORD:-}
+      METUBE_URL: http://metube:8081
+      SONORA_AUDIO_DIR: /downloads
+    volumes:
+      - accounts:/data
+      - cache:/cache
+      - songs:/downloads
+    depends_on: [metube]
+    restart: unless-stopped
+  metube:
+    image: ghcr.io/alexta69/metube:latest
+    environment:
+      UID: '1000'
+      GID: '1000'
+      OUTPUT_TEMPLATE: '%(id)s.%(ext)s'
+      DOWNLOAD_DIR: /downloads
+      TEMP_DIR: /downloads/.tmp
+      ALLOW_YTDL_OPTIONS_OVERRIDES: 'false'
+    volumes:
+      - songs:/downloads
+    restart: unless-stopped
+volumes:
+  accounts: {}
+  cache: {}
+  songs: {}

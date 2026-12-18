@@ -44,8 +44,8 @@ RUN set -eux; \
   curl -fsSL -o /tmp/deno.zip "https://github.com/denoland/deno/releases/latest/download/$deno"; \
   unzip -q /tmp/deno.zip -d /opt/musike/bin; \
   rm /tmp/deno.zip; \
-  mkdir -p /data /cache; \
-  chown -R node:node /opt/musike /data /cache
+  mkdir -p /data /cache /downloads; \
+  chown -R node:node /opt/musike /data /cache /downloads
 
 WORKDIR /app
 COPY --from=build --chown=node:node /src/server/dist/server.mjs ./server.mjs
@@ -59,7 +59,7 @@ ENV NODE_ENV=production \
     MUSIKE_WEB_DIST=/app/web \
     PATH=/opt/musike/bin:$PATH
 
-COPY --chown=node:node vault.mjs ./vault.mjs
+COPY --chown=node:node vault.mjs accounts.mjs ./
 USER node
 VOLUME ["/data", "/cache"]
 EXPOSE 4180

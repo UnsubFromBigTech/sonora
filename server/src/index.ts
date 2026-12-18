@@ -4,7 +4,11 @@ import path from "node:path";
 import { startServer } from "./app.js";
 import { config } from "./config.js";
 
-const { port, tools } = await startServer();
+const { port, tools, close } = await startServer();
+if (process.send) {
+  process.send({ port });
+  process.once("SIGTERM", () => void close().finally(() => process.exit()));
+}
 
 const lan = Object.values(networkInterfaces())
   .flat()

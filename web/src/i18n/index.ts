@@ -10,7 +10,7 @@ export type Lang = string;
  * Every language file in this folder (en.ts, pt.ts, …), found at build time: adding a language is adding its file.
  * Each exports `language` and its messages as the default export, typed `Messages`.
  */
-const files = import.meta.glob<{ language?: Language; default?: Messages }>(["./*.ts", "!./index.ts"], { eager: true });
+const files = import.meta.glob<{ language?: Language; default?: Messages }>(["./*.ts", "!./index.ts", "!./pt.ts"], { eager: true });
 const loaded = Object.values(files).filter((f): f is { language: Language; default: Messages } => !!f.language && !!f.default);
 
 /** Each language named in itself, as language pickers do: English first, then by name. */

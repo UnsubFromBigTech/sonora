@@ -41,13 +41,30 @@ export function vault(root='/downloads', worker='http://metube:8081', state='/da
             let job=pending.get(id);
             if(!job || job.until<Date.now()){
               const promise=(async()=>{
-          const r=await fetch(worker+'/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:`https://www.youtube.com/watch?v=${id}`,download_type:'audio',quality:'320',format:'mp3',audio_tags:'with_cover',auto_start:true}),signal:AbortSignal.timeout(60000)});
-          if(!r.ok || (await r.json()).status!=='ok')throw Error('MeTube rejected this request');
+                const payload={url:'https://www.youtube.com/watch?v='+id,download_type:'audio',quality:'320',format:'mp3',audio_tags:'with_cover',auto_start:true};
+                const send=body=>fetch(worker.replace(/\/+$/,'')+'/add',{
+                  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)
+                });
+                let r=await send(payload);
+                // Older MeTube versions expect the legacy audio quality selector.
+                if(r.status===400){await r.body?.cancel();r=await send({url:payload.url,quality:'best',format:'mp3',auto_start:true})}
+                if(!r.ok)throw Error('MeTube HTTP '+r.status);
+                const result=await r.json();
+                if(result.status!=='ok')throw Error('MeTube rejected this track. Check availability and the MeTube log.');
               })();
               job={promise,until:Date.now()+300000};pending.set(id,job);
               const expiry=setTimeout(()=>{if(pending.get(id)===job)pending.delete(id)},300000);expiry.unref();
             }
-            try{await job.promise}catch(e){pending.delete(id);throw e}
+            try{await job.promise}catch(e){
+              if(pending.get(id)===job)pending.delete(id);
+              const timeout=e.name==='TimeoutError';
+              const message=timeout?'MeTube timed out. Check its queue before retrying.':
+                e.message?.startsWith('MeTube ')?e.message:
+                e instanceof SyntaxError?'Unexpected MeTube response. Check the worker URL.':
+                'Cannot reach MeTube. Check its container, network and METUBE_URL.';
+              console.warn('Queue failed:',message,e.cause?.code??'');
+              return reply(timeout?504:502,message);
+            }
           }
           db.prepare('INSERT OR IGNORE INTO owners VALUES(?,?)').run(id,account);
           db.prepare('INSERT OR IGNORE INTO saves VALUES(?,?)').run(account,id);

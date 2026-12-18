@@ -6,7 +6,12 @@ async function request(path: string, body?: object) {
   const response = await fetch('/api/vault/' + path, body ? {
     method: 'POST', headers: {'X-Sonora':'1','Content-Type':'application/json'}, body: JSON.stringify(body),
   } : {});
-  if (!response.ok) throw Error('Request failed');
+  if (!response.ok) {
+    const reason = await response.json().catch(() => null);
+    throw Error(response.status === 401 ? 'Sign in again.' :
+      typeof reason === 'string' ? reason : reason?.error || 'Download service returned HTTP ' + response.status);
+  }
+  if (!response.headers.get('content-type')?.includes('application/json')) throw Error('The download gateway is missing. Check the Sonora stack.');
   return response.json();
 }
 export async function queueSong(id: string) {
@@ -14,7 +19,7 @@ export async function queueSong(id: string) {
   try {
     const result = await request('add?id=' + encodeURIComponent(id), {});
     window.alert((result === 'Saved' ? 'Already on the server. Added to your downloads.' : 'Queued on the server.') + ' Open Library → My Downloads to save a copy on this device.');
-  } catch { window.alert('Could not queue this track. Check MeTube and try again.'); }
+  } catch (e) { window.alert('Could not queue this track. ' + (e instanceof Error ? e.message : 'Network unavailable.')); }
 }
 type SavedSong = {id:string; editable:boolean};
 function Song({id,editable}: SavedSong) {

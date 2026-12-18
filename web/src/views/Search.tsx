@@ -27,7 +27,7 @@ import type { AlbumCard, ArtistCard, Track } from "../lib/types";
 import { usePlayer } from "../player/player";
 import { parseList } from "./BatchSearch";
 
-const RECENT_KEY = "musike:recent-searches";
+const RECENT_KEY = "musike:recent-searches" + (document.cookie.match(/(?:^|; *)__Host-listener=([a-f0-9-]+)/)?.[1] ?? "");
 
 function readRecent(): string[] {
   try {
@@ -428,7 +428,7 @@ export default function Search() {
           />
         )}
 
-        {!linkId && state === "ok" && results && results.length > 0 && <TrackList tracks={results} showAlbum={kind === "song"} />}
+        {!linkId && state === "ok" && results && results.length > 0 && <TrackList key={JSON.stringify([q, kind])} selection={{}} tracks={results} showAlbum={kind === "song"} />}
 
         {!linkId && state === "idle" && (
           <div className="px-2 md:px-3">

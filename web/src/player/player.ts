@@ -157,7 +157,7 @@ function applyVolume() {
   audio.volume = videoEl.volume = s.normalize ? s.volume * gain : s.volume;
 }
 
-const STORAGE_KEY = "musike:player";
+const STORAGE_KEY = "musike:player" + (document.cookie.match(/(?:^|; *)__Host-listener=([a-f0-9-]+)/)?.[1] ?? "");
 
 interface Saved {
   queue: Track[];
