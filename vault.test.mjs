@@ -1,0 +1,33 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {vault} from './vault.mjs';
+test('shared media, private selections, single queue and protected tag edits',async t=>{
+  async function start(s){s.listen(0,'127.0.0.1');await once(s,'listening');t.after(()=>s.close());return 'http://127.0.0.1:'+s.address().port}
+  const root=await mkdtemp('./sonora-test-');
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const jobs=[];
+  const worker=await start(createServer(async(req,res)=>{let body='';for await(const x of req)body+=x;jobs.push(JSON.parse(body));res.end(JSON.stringify({status:'ok'}))}));
+  const base=await start(vault(root,worker,':memory:'))+'/api/vault/';
+  const id='aBcd_1234-x';
+  const call=(account,path,method='GET')=>fetch(base+path,{method,headers:{'X-Sonora-Account':account,'X-Sonora':'1'}});
+  assert.equal((await fetch(base+'list')).status,401);
+  assert.equal((await fetch(base+'add?id='+id,{method:'POST',headers:{'X-Sonora-Account':'alice'}})).status,403);
+  assert.equal((await call('alice','add?id='+id,'POST')).status,202);
+  assert.equal((await call('alice','add?id='+id,'POST')).status,202);
+  assert.equal(jobs[0].url,'https://www.youtube.com/watch?v='+id);
+  assert.deepEqual(await (await call('alice','list')).json(),[]);
+  await writeFile(root+'/'+id+'.mp3','sample');
+  assert.deepEqual(await (await call('alice','list')).json(),[{id,editable:true}]);
+  assert.deepEqual(await (await call('bob','list')).json(),[]);
+  assert.equal((await call('bob','file?id='+id)).status,404);
+  assert.equal((await call('bob','tags?id='+id)).status,404);
+  assert.equal((await call('bob','file?id=../'+id)).status,400);
+  assert.equal((await call('bob','add?id='+id,'POST')).status,200);
+  assert.equal(jobs.length,1);
+  assert.deepEqual(await (await call('bob','list')).json(),[{id,editable:false}]);
+  assert.equal((await call('bob','tags?id='+id,'POST')).status,403);
+  const file=await call('bob','file?id='+id);assert.match(file.headers.get('content-disposition'),/^attachment/);assert.equal(await file.text(),'sample');
+});

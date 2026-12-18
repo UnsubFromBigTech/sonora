@@ -1,0 +1,35 @@
+# Dockge stack: sonora-core (one per server). See DOCKGE.md.
+services:
+  vault:
+    image: ghcr.io/unsubfrombigtech/sonora:${SONORA_TAG:?set the published sha tag}
+    command: [node, /app/vault.mjs]
+    healthcheck:
+      disable: true
+    volumes:
+      - songs:/downloads
+      - selections:/data
+    networks:
+      default: {}
+      front:
+        aliases: [sonora-vault]
+    restart: unless-stopped
+  metube:
+    image: ghcr.io/alexta69/metube:latest
+    environment:
+      UID: '1000'
+      GID: '1000'
+      OUTPUT_TEMPLATE: '%(id)s.%(ext)s'
+      DOWNLOAD_DIR: /downloads
+      TEMP_DIR: /downloads/.tmp
+      ALLOW_YTDL_OPTIONS_OVERRIDES: 'false'
+    volumes:
+      - songs:/downloads
+    restart: unless-stopped
+networks:
+  front:
+    name: sonora-gateways
+    internal: true
+volumes:
+  songs:
+    name: sonora-audio
+  selections: {}
