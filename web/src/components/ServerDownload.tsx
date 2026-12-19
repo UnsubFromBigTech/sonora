@@ -37,7 +37,7 @@ export function ServerDialog(){
       } catch {setError('Enter only the HTTPS server address, without a path or login details.');}
     }}>
       <h2 className="text-xl font-semibold">{id?'Download song':'My Downloads'}</h2>
-      <p className="text-sm text-fg-2">{id?'Confirm this song in your browser to save it on the server. Then choose Save to this device for a local MP3.':'Open your private download list in your browser.'} Requires a running Sonora server.</p>
+      <p className="text-sm text-fg-2">{id?'Confirm in your browser to save the MP3 on the server and this device.':'Open your private download list in your browser.'} Requires a running Sonora server.</p>
       <label className="grid gap-2 text-sm">Sonora server address<input required type="url" placeholder="https://music.example.com" className="rounded-lg bg-surface-3 p-3" value={address} onChange={e=>setAddress(e.target.value)}/></label>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       <div className="flex justify-end gap-4"><button type="button" onClick={()=>ref.current?.close()}>Cancel</button><button className="rounded-full bg-accent px-4 py-2 font-semibold text-accent-ink">Open in browser</button></div>

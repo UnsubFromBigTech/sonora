@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {tracker} from './download-jobs.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import {rename,rm,lstat,open} from 'node:fs/promises';
 import {constants} from 'node:fs';
@@ -9,12 +10,26 @@ import {pathToFileURL} from 'node:url';
 const run=promisify(execFile);
 const valid=id=>typeof id==='string' && /^[a-zA-Z0-9_-]{11}$/.test(id);
 const fields=['title','artist','album','genre','date','track'];
-export function vault(root='/downloads', worker='http://metube:8081', state='/data/selections.sqlite') {
+export function vault(root='/downloads', worker='http://metube:8081', state='/data/selections.sqlite', options=null) {
   const db=new DatabaseSync(state);
   db.exec('CREATE TABLE IF NOT EXISTS saves(account TEXT, track TEXT, PRIMARY KEY(account,track)); CREATE TABLE IF NOT EXISTS owners(track TEXT PRIMARY KEY, account TEXT)');
   const selected=db.prepare('SELECT 1 FROM saves WHERE account=? AND track=?');
   const owner=db.prepare('SELECT 1 FROM owners WHERE account=? AND track=?');
   const ready=async id=>{try{const s=await lstat(`${root}/${id}.mp3`);return s.isFile() && s.size>0}catch{return false}};
+  const jobs=options?tracker(root,worker,ready,options):null;
+  const complete=async id=>!jobs?.busy(id)&&await ready(id);
+  const enqueue=async id=>{
+                const payload={url:'https://www.youtube.com/watch?v='+id,download_type:'audio',quality:'320',format:'mp3',audio_tags:'with_cover',auto_start:true};
+                const send=body=>fetch(worker.replace(/\/+$/,'')+'/add',{
+                  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)
+                });
+                let r=await send(payload);
+                // Older MeTube versions expect the legacy audio quality selector.
+                if(r.status===400){await r.body?.cancel();r=await send({url:payload.url,quality:'best',format:'mp3',auto_start:true})}
+                if(!r.ok)throw Error('MeTube HTTP '+r.status);
+                const result=await r.json();
+                if(result.status!=='ok')throw Error('MeTube rejected this track. Check availability and the MeTube log.');
+  };
   const editing=new Set(), pending=new Map();
   const server=http.createServer(async(req,res)=>{
     res.setHeader('Cache-Control','private, no-store');
@@ -27,31 +42,30 @@ export function vault(root='/downloads', worker='http://metube:8081', state='/da
       if(req.method==='GET' && route==='/api/vault/list'){
         const rows=db.prepare('SELECT track FROM saves WHERE account=? ORDER BY rowid DESC').all(account);
         const list=[];
-        for(const {track} of rows)if(await ready(track))list.push({id:track,editable:!!owner.get(account,track)});
+        for(const {track} of rows)if(await complete(track))list.push({id:track,editable:!!owner.get(account,track)});
         return reply(200,list);
       }
       const id=url.searchParams.get('id');
       if(!valid(id))return reply(400,'Invalid track');
       const file=`${root}/${id}.mp3`;
+      if(req.method==='GET' && route==='/api/vault/status'){
+        if(!selected.get(account,id))return reply(404,'Not found');
+        if(await complete(id))return reply(200,{stage:'Ready'});
+        const job=jobs?.status(id);
+        if(job?.error)return reply(502,job.error);
+        if(jobs&&!job)return reply(409,'Download interrupted. Please retry.');
+        return reply(200,{stage:job?.stage??'Queued'});
+      }
       if(req.method==='POST'){
         if(req.headers['x-sonora']!=='1')return reply(403,'Missing action header');
         if(route==='/api/vault/add'){
-          const available=await ready(id);
-          if(!available){
+          const available=await complete(id);
+          if(!available&&jobs){
+            if(!jobs.start(id,account,()=>enqueue(id)))return reply(429,'Download queue full. Try again shortly.');
+          }else if(!available){
             let job=pending.get(id);
             if(!job || job.until<Date.now()){
-              const promise=(async()=>{
-                const payload={url:'https://www.youtube.com/watch?v='+id,download_type:'audio',quality:'320',format:'mp3',audio_tags:'with_cover',auto_start:true};
-                const send=body=>fetch(worker.replace(/\/+$/,'')+'/add',{
-                  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)
-                });
-                let r=await send(payload);
-                // Older MeTube versions expect the legacy audio quality selector.
-                if(r.status===400){await r.body?.cancel();r=await send({url:payload.url,quality:'best',format:'mp3',auto_start:true})}
-                if(!r.ok)throw Error('MeTube HTTP '+r.status);
-                const result=await r.json();
-                if(result.status!=='ok')throw Error('MeTube rejected this track. Check availability and the MeTube log.');
-              })();
+              const promise=enqueue(id);
               job={promise,until:Date.now()+300000};pending.set(id,job);
               const expiry=setTimeout(()=>{if(pending.get(id)===job)pending.delete(id)},300000);expiry.unref();
             }
@@ -71,7 +85,7 @@ export function vault(root='/downloads', worker='http://metube:8081', state='/da
           return reply(available?200:202,available?'Saved':'Queued');
         }
       }
-      if(!selected.get(account,id) || !(await ready(id)))return reply(404,'Not found');
+      if(!selected.get(account,id) || !(await complete(id)))return reply(404,'Not found');
       if(req.method==='POST' && !owner.get(account,id))return reply(403,'Shared tags are read-only');
       if(req.method==='GET' && route==='/api/vault/file'){
         const handle=await open(file,constants.O_RDONLY | constants.O_NOFOLLOW);

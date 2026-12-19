@@ -288,14 +288,17 @@ export async function gateway({ state, origin, initial, player, vaultPort }) {
   return server;
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const media = vault('/downloads', process.env.METUBE_URL, '/data/selections.sqlite');
+  const player = players('/data/listeners', '/cache');
+  const media = vault('/downloads', process.env.METUBE_URL, '/data/selections.sqlite', {
+    player, library: process.env.SONORA_FALLBACK_DIR
+  });
   media.listen(0, '127.0.0.1');
   await once(media, 'listening');
   const app = await gateway({
     state: '/data/accounts.sqlite',
     origin: process.env.SONORA_ORIGIN,
     initial: process.env.SONORA_ADMIN_PASSWORD,
-    player: players('/data/listeners', '/cache'),
+    player,
     vaultPort: media.address().port,
   });
   delete process.env.SONORA_ADMIN_PASSWORD;
