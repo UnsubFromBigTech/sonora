@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {diagnostics,quality} from './direct-download.mjs';
 import {tracker} from './download-jobs.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import {rename,rm,lstat,open} from 'node:fs/promises';
@@ -16,10 +17,19 @@ export function vault(root='/downloads', worker='http://metube:8081', state='/da
   const selected=db.prepare('SELECT 1 FROM saves WHERE account=? AND track=?');
   const owner=db.prepare('SELECT 1 FROM owners WHERE account=? AND track=?');
   const ready=async id=>{try{const s=await lstat(`${root}/${id}.mp3`);return s.isFile() && s.size>0}catch{return false}};
-  const jobs=options?tracker(root,worker,ready,options):null;
+  const bitrate=quality(options?.quality);
+  const check=options?.direct?diagnostics(worker,options):null;
+  db.exec('CREATE TABLE IF NOT EXISTS downloads(account TEXT,track TEXT,requested INTEGER,source TEXT,result TEXT,note TEXT,PRIMARY KEY(account,track))');
+  const record=db.prepare('INSERT OR REPLACE INTO downloads VALUES(?,?,?,?,?,?)');
+  const finished=db.prepare('UPDATE downloads SET source=?,result=?,note=? WHERE account=? AND track=?');
+  const recent=db.prepare('SELECT track,requested,source,result,note FROM downloads WHERE account=? ORDER BY requested DESC LIMIT 20');
+  const jobs=options?tracker(root,worker,ready,{...options,finished(id,job){
+    if(!db.isOpen)return;
+    for(const listener of job.listeners)finished.run(job.source,job.error?'Failed':'Ready',[job.note,job.error].filter(Boolean).join(' '),listener,id);
+  }}):null;
   const complete=async id=>!jobs?.busy(id)&&await ready(id);
   const enqueue=async id=>{
-                const payload={url:'https://www.youtube.com/watch?v='+id,download_type:'audio',quality:'320',format:'mp3',audio_tags:'with_cover',auto_start:true};
+                const payload={url:'https://www.youtube.com/watch?v='+id,download_type:'audio',quality:bitrate,format:'mp3',audio_tags:'with_cover',auto_start:true};
                 const send=body=>fetch(worker.replace(/\/+$/,'')+'/add',{
                   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)
                 });
@@ -44,6 +54,17 @@ export function vault(root='/downloads', worker='http://metube:8081', state='/da
         const list=[];
         for(const {track} of rows)if(await complete(track))list.push({id:track,editable:!!owner.get(account,track)});
         return reply(200,list);
+      }
+      if(check&&req.method==='GET'&&route==='/api/vault/diagnostics')return reply(200,await check());
+      if(check&&req.method==='GET'&&route==='/api/vault/activity'){
+        const rows=recent.all(account);
+        for(const row of rows){
+          if(row.result!=='Pending')continue;
+          const job=jobs.status(row.track);
+          if(job?.listeners.has(account)){row.result=job.stage;row.source=job.source;row.note=job.note??''}
+          else row.result=await complete(row.track)?'Ready':'Interrupted';
+        }
+        return reply(200,rows);
       }
       const id=url.searchParams.get('id');
       if(!valid(id))return reply(400,'Invalid track');
@@ -80,6 +101,7 @@ export function vault(root='/downloads', worker='http://metube:8081', state='/da
               return reply(timeout?504:502,message);
             }
           }
+          if(check)record.run(account,id,Date.now(),available?'Server cache':'yt-dlp',available?'Ready':'Pending','');
           db.prepare('INSERT OR IGNORE INTO owners VALUES(?,?)').run(id,account);
           db.prepare('INSERT OR IGNORE INTO saves VALUES(?,?)').run(account,id);
           return reply(available?200:202,available?'Saved':'Queued');

@@ -14,6 +14,7 @@ import { desktop } from "../lib/desktop";
 import { cn } from "../lib/format";
 import { useSystem } from "../stores/system";
 import { useUi } from "../stores/ui";
+import { DownloadSettings } from './DownloadSettings';
 import { BackupSection } from "./BackupSection";
 import { PlaybackSection } from "./PlaybackSection";
 import { SpotifyImport } from "./SpotifyImport";
@@ -186,6 +187,7 @@ export function SettingsDialog() {
 
         <LayoutSection />
 
+        {open && document.cookie.includes("__Host-listener=") && <DownloadSettings />}
         <BackupSection />
 
         <SpotifyImport />

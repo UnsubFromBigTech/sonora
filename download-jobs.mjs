@@ -1,3 +1,4 @@
+import { directDownload } from './direct-download.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createWriteStream } from 'node:fs';
@@ -18,6 +19,7 @@ async function recover(root, id, account, options, job) {
       const source = `${options.library}/${id}.mp3`;
       const s = await lstat(source).catch(() => null);
       if (s?.isFile() && s.size > 0 && s.size <= maxBytes) {
+        job.source = 'Alternate library';
         job.stage = 'Using alternate library';
         await copyFile(source, output);
         copied = true;
@@ -25,6 +27,7 @@ async function recover(root, id, account, options, job) {
     }
     if (!copied) {
       if (!options.player) throw Error('No alternate source');
+      job.source = 'Sonora playback';
       job.stage = 'Trying Sonora playback';
       const port = await options.player.port(account);
       const signal = AbortSignal.timeout(120000);
@@ -80,7 +83,7 @@ async function recover(root, id, account, options, job) {
           '-c:a',
           'libmp3lame',
           '-b:a',
-          '320k',
+          (options.quality ?? '320') + 'k',
           '-fs',
           String(maxBytes),
           output,
@@ -133,6 +136,23 @@ export function tracker(root, worker, ready, options) {
     return snapshot;
   }
   async function monitor(job, id, account, enqueue) {
+    if (options.direct) {
+      job.source = 'yt-dlp';
+      job.stage = 'Starting yt-dlp';
+      try {
+        await directDownload(root, id, job, options);
+        if (await ready(id)) return;
+        throw Error('Missing output');
+      } catch (e) {
+        job.note = e.killed
+          ? 'yt-dlp timed out.'
+          : e.code === 'ENOENT' && e.syscall?.includes('spawn')
+            ? 'Download tool unavailable.'
+            : 'yt-dlp could not produce an MP3.';
+      }
+    }
+    job.source = 'MeTube';
+    job.stage = 'Trying MeTube';
     try {
       await enqueue();
       const end = Date.now() + (options.timeout ?? 600000);
@@ -162,6 +182,7 @@ export function tracker(root, worker, ready, options) {
     } catch (e) {
       console.warn('MeTube did not complete:', e.name);
     }
+    job.note = ((job.note ?? '') + ' MeTube did not finish.').trim();
     await recover(root, id, account, options, job);
     if (!(await ready(id))) throw Error('No completed file');
   }
@@ -170,15 +191,22 @@ export function tracker(root, worker, ready, options) {
     status: (id) => jobs.get(id),
     start(id, account, enqueue) {
       const existing = jobs.get(id);
-      if (existing && !existing.error) return true;
+      if (existing && !existing.error) {
+        existing.listeners.add(account);
+        return true;
+      }
       if ([...jobs.values()].filter((j) => !j.error).length >= 8) return false;
-      const job = { stage: 'Queued' };
+      const job = { stage: 'Queued', listeners: new Set([account]) };
       jobs.set(id, job);
       monitor(job, id, account, enqueue).then(
-        () => jobs.delete(id),
+        () => {
+          jobs.delete(id);
+          options.finished?.(id, job);
+        },
         (e) => {
           console.warn('Fallback failed:', e.code ?? e.name);
-          job.error = 'MeTube and alternate sources could not finish this track.';
+          job.error = 'No source could finish this track.';
+          options.finished?.(id, job);
           const timer = setTimeout(() => {
             if (jobs.get(id) === job) jobs.delete(id);
           }, 300000);

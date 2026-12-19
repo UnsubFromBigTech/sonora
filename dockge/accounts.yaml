@@ -11,6 +11,7 @@ services:
       SONORA_ADMIN_PASSWORD: ${SONORA_ADMIN_PASSWORD:-}
       METUBE_URL: http://metube:8081
       SONORA_AUDIO_DIR: /downloads
+      SONORA_MP3_KBPS: ${SONORA_MP3_KBPS:-320}
       SONORA_FALLBACK_DIR: /alternate
     volumes:
       # Optional: mount your own MP3 folder with <YouTube-ID>.mp3 filenames.

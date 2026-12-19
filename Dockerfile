@@ -59,7 +59,7 @@ ENV NODE_ENV=production \
     MUSIKE_WEB_DIST=/app/web \
     PATH=/opt/musike/bin:$PATH
 
-COPY --chown=node:node vault.mjs accounts.mjs download-jobs.mjs ./
+COPY --chown=node:node vault.mjs accounts.mjs download-jobs.mjs direct-download.mjs ./
 USER node
 VOLUME ["/data", "/cache"]
 EXPOSE 4180

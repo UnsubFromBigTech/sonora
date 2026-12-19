@@ -290,7 +290,7 @@ export async function gateway({ state, origin, initial, player, vaultPort }) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const player = players('/data/listeners', '/cache');
   const media = vault('/downloads', process.env.METUBE_URL, '/data/selections.sqlite', {
-    player, library: process.env.SONORA_FALLBACK_DIR
+    player, library: process.env.SONORA_FALLBACK_DIR, direct: true, quality: process.env.SONORA_MP3_KBPS
   });
   media.listen(0, '127.0.0.1');
   await once(media, 'listening');
