@@ -1,0 +1,34 @@
+# Trusted LAN only. No port forwarding. Configure the variables in Dockge, not in Git.
+services:
+  sonora:
+    image: ghcr.io/unsubfrombigtech/sonora:${SONORA_TAG:?use a verified build with local mode}
+    init: true
+    command: [node, /app/accounts.mjs]
+    restart: unless-stopped
+    ports:
+      - '${SONORA_LAN_IP:?set private server IPv4}:${LOCAL_PORT:-4180}:4180'
+    environment:
+      SONORA_MODE: local
+      SONORA_ORIGIN: http://${SONORA_LAN_IP:?set private server IPv4}:${LOCAL_PORT:-4180}
+      SONORA_SETUP_TOKEN: ${SONORA_SETUP_TOKEN:-}
+      SONORA_MP3_KBPS: '${SONORA_MP3_KBPS:-320}'
+      METUBE_URL: http://metube:8081
+      SONORA_AUDIO_DIR: /downloads
+    volumes:
+      - ${SONORA_CONFIG_ROOT:?set absolute config parent}/sonora-data:/data
+      - ${SONORA_CONFIG_ROOT:?set absolute config parent}/sonora-cache:/cache
+      - ${SONORA_MUSIC:?set absolute music directory}:/downloads
+    depends_on: [metube]
+  metube:
+    image: ghcr.io/alexta69/metube:latest
+    restart: unless-stopped
+    environment:
+      UID: '1000'
+      GID: '1000'
+      OUTPUT_TEMPLATE: '%(id)s.%(ext)s'
+      DOWNLOAD_DIR: /downloads
+      TEMP_DIR: /downloads/.tmp
+      ALLOW_YTDL_OPTIONS_OVERRIDES: 'false'
+    volumes:
+      - ${SONORA_CONFIG_ROOT:?set absolute config parent}/metube:/config
+      - ${SONORA_MUSIC:?set absolute music directory}:/downloads

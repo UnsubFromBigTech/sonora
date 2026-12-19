@@ -5,9 +5,11 @@ services:
     command: [node, /app/accounts.mjs]
     init: true
     ports:
-      - '127.0.0.1:${LOCAL_PORT:-4180}:4180'
+      - '${SONORA_BIND_IP:-127.0.0.1}:${LOCAL_PORT:-4180}:4180'
     environment:
-      SONORA_ORIGIN: ${SONORA_ORIGIN:?set your HTTPS origin without a trailing slash}
+      SONORA_MODE: ${SONORA_MODE:-production}
+      SONORA_ORIGIN: ${SONORA_ORIGIN:?set your browser origin without a trailing slash}
+      SONORA_SETUP_TOKEN: ${SONORA_SETUP_TOKEN:-}
       SONORA_ADMIN_PASSWORD: ${SONORA_ADMIN_PASSWORD:-}
       METUBE_URL: http://metube:8081
       SONORA_AUDIO_DIR: /downloads

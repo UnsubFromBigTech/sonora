@@ -1,3 +1,4 @@
+import { listener } from "../lib/listener";
 import {
   ArrowRightIcon,
   ArrowUpLeftIcon,
@@ -27,7 +28,7 @@ import type { AlbumCard, ArtistCard, Track } from "../lib/types";
 import { usePlayer } from "../player/player";
 import { parseList } from "./BatchSearch";
 
-const RECENT_KEY = "musike:recent-searches" + (document.cookie.match(/(?:^|; *)__Host-listener=([a-f0-9-]+)/)?.[1] ?? "");
+const RECENT_KEY = "musike:recent-searches" + (listener() ?? "");
 
 function readRecent(): string[] {
   try {

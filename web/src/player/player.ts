@@ -1,3 +1,4 @@
+import { listener } from "../lib/listener";
 import { create } from "zustand";
 import { getT, useT } from "../i18n";
 import { api, capabilities, explainStreamError, streamSource, systemMedia, type ApiError, type ErrorCode } from "../lib/api";
@@ -157,7 +158,7 @@ function applyVolume() {
   audio.volume = videoEl.volume = s.normalize ? s.volume * gain : s.volume;
 }
 
-const STORAGE_KEY = "musike:player" + (document.cookie.match(/(?:^|; *)__Host-listener=([a-f0-9-]+)/)?.[1] ?? "");
+const STORAGE_KEY = "musike:player" + (listener() ?? "");
 
 interface Saved {
   queue: Track[];

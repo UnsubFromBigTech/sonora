@@ -1,3 +1,4 @@
+import { listener } from "./lib/listener";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { StrictMode } from "react";
@@ -11,7 +12,6 @@ import "./tv/tv.css";
 import { installTvMode } from "./tv/tvMode";
 
 // The desktop app ships its files locally; a service worker would only risk serving an old version after updates.
-const listener = () => document.cookie.match(/(?:^|; *)__Host-listener=([a-f0-9-]+)/)?.[1];
 const account = listener();
 if (!desktop && !account) registerSW({ immediate: true });
 if (account) {

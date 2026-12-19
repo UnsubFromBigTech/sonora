@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
+import { deployment, privateAddress, verifyStorage } from './deployment.mjs';
 import { vault } from './vault.mjs';
 
 const derive = promisify(scrypt);
@@ -45,6 +46,7 @@ export function players(data, cache, entry = new URL('./server.mjs', import.meta
       MUSIKE_CACHE_DIR: join(cache, id),
     };
     delete env.SONORA_ADMIN_PASSWORD;
+    delete env.SONORA_SETUP_TOKEN;
     const child = fork(entry, [], { env, execArgv: [] });
     const ready = new Promise((resolve, reject) => {
       const timer = setTimeout(() => child.kill(), 45000);
@@ -74,20 +76,35 @@ export function players(data, cache, entry = new URL('./server.mjs', import.meta
   };
 }
 
-export async function gateway({ state, origin, initial, player, vaultPort }) {
-  if (!origin || new URL(origin).origin !== origin || !origin.startsWith('https://'))
-    throw Error('Set SONORA_ORIGIN to the public HTTPS origin without a trailing slash');
+export async function gateway({ state, origin, mode, setupToken, initial, player, vaultPort }) {
+  const { local, host, prefix } = deployment(mode, origin);
   const db = new DatabaseSync(state);
   db.exec(
     `CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, name TEXT UNIQUE, secret TEXT, mustChange INTEGER, disabled INTEGER DEFAULT 0)`,
   );
   const find = db.prepare('SELECT * FROM accounts WHERE name=?');
   const insert = db.prepare('INSERT INTO accounts(id,name,secret,mustChange) VALUES(?,?,?,1)');
+  let setupKey;
   if (!find.get('admin')) {
-    if (!validPassword(initial))
-      throw Error('First start requires SONORA_ADMIN_PASSWORD (12–256 characters)');
-    insert.run(randomUUID(), 'admin', await hash(initial));
+    if (setupToken) {
+      if (setupToken.length < 32 || setupToken.length > 256 || setupToken.trim() !== setupToken) {
+        db.close();
+        throw Error('Use a random SONORA_SETUP_TOKEN of 32–256 characters without surrounding spaces');
+      }
+      setupKey = Buffer.from(setupToken);
+    } else if (validPassword(initial)) {
+      // Compatibility with explicitly configured temporary admin passwords on older stacks.
+      insert.run(randomUUID(), 'admin', await hash(initial));
+    } else {
+      db.close();
+      throw Error(
+        'First start: set a private random SONORA_SETUP_TOKEN (32–256 characters) in Dockge, then open /account',
+      );
+    }
   }
+  let setupBusy = false,
+    failures = 0,
+    resetAt = 0;
   const dummy = await hash(random());
   const sessions = new Map(),
     attempts = new Map();
@@ -112,7 +129,7 @@ export async function gateway({ state, origin, initial, player, vaultPort }) {
         'Content-Security-Policy':
           "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
       });
-      res.end(page(body));
+      res.end(page((local ? '<p>Local HTTP · Unencrypted. Use only on a trusted network.</p>' : '') + body));
     };
     const fail = (code, msg) => {
       res.writeHead(code, { 'Content-Type': 'application/json' });
@@ -130,7 +147,13 @@ export async function gateway({ state, origin, initial, player, vaultPort }) {
       const read = req.method === 'GET' || req.method === 'HEAD';
       if (read && path === '/api/health') return res.end('{"ok":true}');
       if ((!read || req.headers.origin) && req.headers.origin !== origin) return fail(403, 'Origin mismatch');
-      const token = req.headers.cookie?.match(/(?:^|; *)__Host-sonora=([a-f0-9]{64})(?:;|$)/)?.[1];
+      if (local && (req.headers.host !== host || !privateAddress(req.socket.remoteAddress)))
+        return fail(403, 'Local access only. Use the exact SONORA_ORIGIN address and port.');
+      const token = req.headers.cookie
+        ?.split(';')
+        .map((x) => x.trim())
+        .find((x) => x.startsWith(prefix + 'sonora='))
+        ?.split('=')[1];
       const session = sessions.get(token);
       const user = session && session.until > Date.now() ? find.get(session.name) : null;
       const admin = user?.name === 'admin';
@@ -138,15 +161,26 @@ export async function gateway({ state, origin, initial, player, vaultPort }) {
         sessions.delete(token);
         const key = random();
         if (u) sessions.set(key, { id: u.id, name: u.name, until: Date.now() + 43200000 });
-        const attrs = `; Path=/; Secure; SameSite=Strict; Max-Age=${u ? 43200 : 0}`;
+        const attrs = `; Path=/; ${local ? '' : 'Secure; '}SameSite=Strict; Max-Age=${u ? 43200 : 0}`;
         res.setHeader('Set-Cookie', [
-          `__Host-sonora=${u ? key : ''}; HttpOnly${attrs}`,
-          `__Host-listener=${u ? u.id : ''}${attrs}`,
+          `${prefix}sonora=${u ? key : ''}; HttpOnly${attrs}`,
+          `${prefix}listener=${u ? u.id : ''}${attrs}`,
         ]);
         res.setHeader('Clear-Site-Data', '"cache", "storage"');
       }
       if (path === '/account' || path.startsWith('/account/')) {
         if (read) {
+          if (setupKey)
+            return html(
+              '<h2>Create administrator</h2><p>Use the one-time setup token from Dockge. Your username will be <strong>admin</strong>.</p>' +
+                form(
+                  'setup',
+                  '<label>Setup token<input name="setup" type="password" autocomplete="off" required minlength="32" maxlength="256"></label>' +
+                    password('New administrator password · 12 characters minimum') +
+                    '<label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required></label>',
+                  'Create administrator',
+                ),
+            );
           if (!user)
             return html('<h2>Sign in</h2>' + form('login', username + password('Password', true), 'Sign in'));
           const change = form(
@@ -187,6 +221,39 @@ export async function gateway({ state, origin, initial, player, vaultPort }) {
           name = fields.get('user')?.trim().toLowerCase(),
           pwd = fields.get('password'),
           current = fields.get('current') || '';
+        if (path === '/account/setup') {
+          if (!setupKey || find.get('admin')) return error('Setup already completed.', 409);
+          if (Date.now() >= resetAt) {
+            failures = 0;
+            resetAt = Date.now() + 300000;
+          }
+          if (setupBusy || failures >= 8) return error('Please try again later.', 429);
+          const supplied = Buffer.from(fields.get('setup') || '');
+          if (supplied.length !== setupKey.length || !timingSafeEqual(supplied, setupKey)) {
+            failures++;
+            return error('Invalid setup token.', 403);
+          }
+          if (!validPassword(pwd) || pwd !== fields.get('confirm') || pwd === fields.get('setup'))
+            return error(
+              'Choose a password different from the setup token, 12–256 characters, and confirm it.',
+            );
+          setupBusy = true;
+          try {
+            const secret = await hash(pwd);
+            db.prepare('INSERT INTO accounts(id,name,secret,mustChange) VALUES(?,?,?,0)').run(
+              randomUUID(),
+              'admin',
+              secret,
+            );
+            setupKey.fill(0);
+            setupKey = undefined;
+            issue(find.get('admin'));
+            return redirect('/account');
+          } finally {
+            setupBusy = false;
+          }
+        }
+        if (setupKey) return error('Complete administrator setup first.', 403);
         if (path === '/account/logout') {
           issue(null);
           return redirect('/account');
@@ -288,19 +355,28 @@ export async function gateway({ state, origin, initial, player, vaultPort }) {
   return server;
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { local } = deployment(process.env.SONORA_MODE, process.env.SONORA_ORIGIN);
+  if (local) console.warn('Local HTTP mode: unencrypted. Restrict access to your trusted LAN.');
+  await verifyStorage();
   const player = players('/data/listeners', '/cache');
   const media = vault('/downloads', process.env.METUBE_URL, '/data/selections.sqlite', {
-    player, library: process.env.SONORA_FALLBACK_DIR, direct: true, quality: process.env.SONORA_MP3_KBPS
+    player,
+    library: process.env.SONORA_FALLBACK_DIR,
+    direct: true,
+    quality: process.env.SONORA_MP3_KBPS,
   });
   media.listen(0, '127.0.0.1');
   await once(media, 'listening');
   const app = await gateway({
     state: '/data/accounts.sqlite',
     origin: process.env.SONORA_ORIGIN,
+    mode: process.env.SONORA_MODE,
+    setupToken: process.env.SONORA_SETUP_TOKEN,
     initial: process.env.SONORA_ADMIN_PASSWORD,
     player,
     vaultPort: media.address().port,
   });
   delete process.env.SONORA_ADMIN_PASSWORD;
+  delete process.env.SONORA_SETUP_TOKEN;
   app.listen(4180, '0.0.0.0');
 }

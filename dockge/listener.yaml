@@ -13,6 +13,7 @@ services:
     networks: [default, front]
     restart: unless-stopped
   player:
+    command: [node, /app/server.mjs]
     image: ghcr.io/unsubfrombigtech/sonora:${SONORA_TAG:?set the same published sha tag as core}
     environment:
       SONORA_AUDIO_DIR: /songs

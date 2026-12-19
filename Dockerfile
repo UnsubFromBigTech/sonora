@@ -1,8 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Musike server + web app in one image. The music library lives in /data, the HD video cache in /cache.
-#   docker run -d -p 4180:4180 -v musike-data:/data -v musike-cache:/cache ghcr.io/ernani1234/musike
-#
+# Sonora managed gateway. See DOCKGE.md for first-run settings and persistent mounts.
 # Multi-arch (amd64, arm64): the JavaScript is built once on the build machine, only the tools differ.
 
 ARG NODE_VERSION=22
@@ -59,10 +57,10 @@ ENV NODE_ENV=production \
     MUSIKE_WEB_DIST=/app/web \
     PATH=/opt/musike/bin:$PATH
 
-COPY --chown=node:node vault.mjs accounts.mjs download-jobs.mjs direct-download.mjs ./
+COPY --chown=node:node vault.mjs accounts.mjs deployment.mjs download-jobs.mjs direct-download.mjs ./
 USER node
 VOLUME ["/data", "/cache"]
 EXPOSE 4180
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 4180) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
-CMD ["node", "server.mjs"]
+CMD ["node", "accounts.mjs"]

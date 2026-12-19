@@ -1,3 +1,4 @@
+import { listener } from "../lib/listener";
 import {
   ArrowsClockwiseIcon,
   CheckCircleIcon,
@@ -152,7 +153,7 @@ export function SettingsDialog() {
             ]}
           />
           <AccentPicker />
-          {document.cookie.includes("__Host-listener=") && <a className="text-accent-text" href="/account">Account · Change password or sign out</a>}
+          {listener() && <a className="text-accent-text" href="/account">Account · Change password or sign out</a>}
         </section>
 
         <section className="flex flex-col gap-2">
@@ -187,7 +188,7 @@ export function SettingsDialog() {
 
         <LayoutSection />
 
-        {open && document.cookie.includes("__Host-listener=") && <DownloadSettings />}
+        {open && listener() && <DownloadSettings />}
         <BackupSection />
 
         <SpotifyImport />

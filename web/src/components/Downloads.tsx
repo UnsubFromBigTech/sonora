@@ -1,3 +1,4 @@
+import { listener } from "../lib/listener";
 import { useEffect, useState } from 'react';
 import { desktop } from '../lib/desktop';
 import { openServer } from './ServerDownload';
@@ -16,7 +17,6 @@ async function request(path: string, body?: object) {
   return response.json();
 }
 const running = new Set<string>();
-const listener = () => document.cookie.match(/(?:^|; *)__Host-listener=([a-f0-9-]+)/)?.[1];
 export async function queueSong(id: string) {
   if (desktop) { openServer(id); return; }
   if (running.has(id)) { toast('Already preparing this song.'); return; }
